@@ -46,8 +46,15 @@ function worker({ url = sender.url, point = { x: 10, y: 20, hit: true }, points,
       } },
       debugger: {
         onEvent: { addListener: (fn) => { navigation = fn; }, removeListener: () => { navigation = undefined; } },
-        attach: async (target) => { calls.push({ method: "attach", target }); },
-        detach: async (target) => { calls.push({ method: "detach", target }); await pause("detach"); },
+        attach: async (target) => {
+          calls.push({ method: "attach", target });
+          if (errorAt === "attach") throw new Error("Cannot attach to this target");
+        },
+        detach: async (target) => {
+          calls.push({ method: "detach", target });
+          await pause("detach");
+          if (errorAt === "detach") throw new Error("Debugger is not attached");
+        },
         sendCommand: async (target, method, params) => {
           calls.push({ method, target, params });
           await pause(method);
@@ -90,6 +97,7 @@ test("debugger rechecks origin, target, and finite coordinates before sending in
     const { calls, request } = worker(options);
     await request("continue", sender);
     assert.ok(!calls.some((call) => call.method.startsWith("Input.")));
+    assert.ok(calls.filter((call) => call.method === "Runtime.evaluate").length <= 1, "stop on rejected validation");
     assert.equal(calls.at(-1).method, "detach");
   }
 });
@@ -180,4 +188,119 @@ test("navigation while waiting for a retry ends the session without another acti
   assert.equal(calls.filter((call) => call.method === "Runtime.evaluate").length, 1);
   assert.equal(calls.filter((call) => call.method === "Input.dispatchMouseEvent").length, 2);
   assert.equal(calls.filter((call) => call.method === "detach").length, 1);
+});
+
+function content(sendMessage) {
+  let notify;
+  const page = {
+    location: new URL(sender.url),
+    target: { isConnected: true },
+    now: 0,
+    timers: new Map(),
+    scheduled: 0,
+    warnings: [],
+    mutate: () => notify?.(),
+    run() {
+      assert.equal(page.timers.size, 1);
+      const [[id, { callback, due }]] = page.timers;
+      page.timers.delete(id);
+      page.now = due;
+      return callback();
+    },
+  };
+  vm.runInNewContext(readFileSync(path.join(extension, "content.js"), "utf8"), {
+    chrome: { runtime: { onMessage: { addListener() {} }, sendMessage } },
+    console: { warn: (...args) => page.warnings.push(args) },
+    location: page.location,
+    document: {},
+    window: { addEventListener() {} },
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe() { notify = this.callback; }
+      disconnect() { notify = null; }
+    },
+    findContinueTarget: () => page.target,
+    setTimeout(callback, delay) {
+      page.timers.set(++page.scheduled, { callback, due: page.now + delay });
+      return page.scheduled;
+    },
+    clearTimeout: (id) => page.timers.delete(id),
+  });
+  return page;
+}
+
+test("a retry cannot restart the previous song's prompt after same-document navigation", async () => {
+  const requests = [];
+  const page = content(async (message) => {
+    requests.push([message, page.location.pathname]);
+    page.location.pathname = "/a/wsa/next-tab-s2";
+    return { ok: true };
+  });
+
+  await page.run();
+  await page.run();
+  assert.deepEqual(requests, [["continue", "/a/wsa/test"]]);
+  page.target = { isConnected: true };
+  page.mutate();
+  await page.run();
+  assert.deepEqual(requests, [["continue", "/a/wsa/test"], ["continue", "/a/wsa/next-tab-s2"]]);
+});
+
+for (const [failure, respond] of [
+  ["debugger cancellation", () => worker({ errorAt: "Runtime.evaluate" }).request("continue", sender)],
+  ["denied attachment", () => worker({ errorAt: "attach" }).request("continue", sender)],
+  ["failed detach", () => worker({ errorAt: "detach" }).request("continue", sender)],
+  ["message rejection", () => Promise.reject(new Error("Extension context invalidated"))],
+  ["no worker response", () => undefined],
+]) {
+  test(`stops scheduling document scans after ${failure}`, async () => {
+    const page = content(() => {
+      page.mutate();
+      return respond();
+    });
+    await page.run();
+    const pending = page.timers.size;
+    const before = page.scheduled;
+    for (let i = 0; i < 100; i++) page.mutate();
+    assert.deepEqual({ pending, scheduled: page.scheduled - before }, { pending: 0, scheduled: 0 });
+    assert.equal(page.warnings.length, 1);
+  });
+}
+
+test("mutations during a pending continuation leave a replacement prompt for one follow-up scan", async () => {
+  const response = Promise.withResolvers();
+  let requests = 0;
+  const page = content(() => ++requests === 1 ? response.promise : { ok: true });
+  const pending = page.run();
+  const before = page.scheduled;
+  for (let i = 0; i < 100; i++) page.mutate();
+  page.target.isConnected = false;
+  page.target = { isConnected: true };
+  page.mutate();
+  assert.equal(page.scheduled, before);
+  assert.equal(requests, 1);
+
+  response.resolve({ ok: true, exhausted: true });
+  await pending;
+  await page.run();
+  assert.equal(requests, 2);
+  assert.equal(page.now, 0, "a replacement can start immediately after the worker finishes");
+});
+
+test("DOM mutations cannot shorten or postpone a busy worker's 50 ms retries", async () => {
+  const requests = [];
+  const page = content(async () => {
+    requests.push(page.now);
+    return { ok: requests.length === 3 };
+  });
+  await page.run();
+  for (let retry = 0; retry < 2; retry++) {
+    for (let i = 0; i < 4; i++) {
+      page.now += 10;
+      page.mutate();
+    }
+    await page.run();
+  }
+  assert.deepEqual(requests, [0, 50, 100]);
+  assert.deepEqual(page.warnings, []);
 });

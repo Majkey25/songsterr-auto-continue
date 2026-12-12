@@ -29,7 +29,7 @@ Updating from 0.1.10 or earlier adds a permission. Read the browser's permission
 
 ## Behavior
 
-Version 0.1.12 watches Songsterr DOM changes and looks for a
+The extension watches Songsterr DOM changes and looks for a
 visible dialog that carries the interruption's own controls - a visible **Upgrade** link to `/plus`
 or a visible **Use Synth** control - then targets the action inside it whose exact normalized text is
 **continue with sync pauses** and which cannot navigate away or submit a form.
@@ -38,7 +38,8 @@ Songsterr requires a trusted click. The content script requests continuation wit
 tab ID, coordinates, JavaScript, or a debugger command. The worker accepts only its own top-level
 Songsterr content script, checks the current page, and revalidates the control in an isolated world.
 It keeps one debugger connection while retrying a prompt, with fresh validation before each click.
-Retries are spaced by at least 50 ms. The debugger detaches when the prompt disappears, navigation
+Page updates share one pending scan and respect the worker's 50 ms retry delay. A song change
+invalidates the old prompt. The debugger detaches when the prompt disappears, navigation
 starts, or the 12 s budget expires. An exhausted prompt does not disable later prompts in that page.
 Detection uses neither generated class names nor the headline sentence.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.13 | 2026-12-12
+
+* Avoid extra timers while a scan or continuation is pending. Keep the 50 ms retry delay when the worker is busy.
+* Stop clicks on stale prompts after a song change and check replacement prompts separately.
+* Stop watching the document after a debugger or messaging failure.
+
 ## 0.1.12 | 2026-11-04
 
 * Keep one debugger connection per continuation operation instead of reconnecting for every early click.

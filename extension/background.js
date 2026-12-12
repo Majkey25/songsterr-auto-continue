@@ -52,7 +52,9 @@ async function continuePlayback(tabId, documentId) {
       const point = result?.value;
       if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
       if (stopReason) throw new Error(`Continuation cancelled after ${stopReason}`);
-      if (point.hit && await chrome.tabs.sendMessage(tabId, { type: "arm", x: point.x, y: point.y }, { documentId })) {
+      if (point.hit) {
+        const armed = await chrome.tabs.sendMessage(tabId, { type: "arm", x: point.x, y: point.y }, { documentId });
+        if (!armed) return;
         if (stopReason) throw new Error(`Continuation cancelled after ${stopReason}`);
         const { x, y } = point;
         await chrome.debugger.sendCommand(debuggee, "Input.dispatchMouseEvent", {

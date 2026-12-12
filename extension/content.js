@@ -8,13 +8,17 @@
   let attempt = null;
   let pending = 0;
   let active = false;
-  let failed = false;
   let point = null;
+
+  function activeTarget() {
+    if (!active || attempt.path !== location.pathname) return null;
+    return findContinueTarget() === attempt.target ? attempt.target : null;
+  }
 
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.type !== "arm" || sender.id !== chrome.runtime.id) return false;
     point = null;
-    const target = active && findContinueTarget();
+    const target = activeTarget();
     const valid = target && Number.isFinite(message.x) && Number.isFinite(message.y) &&
       target.contains(document.elementFromPoint(message.x, message.y));
     if (valid) point = { x: message.x, y: message.y };
@@ -26,7 +30,7 @@
   for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click"]) {
     window.addEventListener(type, (event) => {
       if (!active || !point || Math.abs(event.clientX - point.x) > 1 || Math.abs(event.clientY - point.y) > 1) return;
-      const target = findContinueTarget();
+      const target = activeTarget();
       if (!target || !target.contains(event.target)) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -36,39 +40,47 @@
   }
 
   function schedule(delay) {
-    clearTimeout(pending);
+    // A request or queued scan already covers mutations. Keep its retry deadline.
+    if (active || pending) return;
     pending = setTimeout(run, delay);
   }
 
   async function run() {
     pending = 0;
-    if (active || failed) return;
     const target = findContinueTarget();
     if (!target) {
       // Nothing to do, and the next prompt starts from a clean slate.
       attempt = null;
       return;
     }
-    if (!attempt || attempt.target !== target) attempt = { target, until: Date.now() + budgetMs };
-    if (Date.now() > attempt.until) return;
+    // A song change can leave the old prompt mounted after the debugger detaches.
+    if (!attempt || attempt.target !== target) {
+      attempt = { target, path: location.pathname, until: Date.now() + budgetMs };
+    }
+    if (attempt.path !== location.pathname || Date.now() > attempt.until) return;
 
+    let delay = retryMs;
     active = true;
     try {
       const response = await chrome.runtime.sendMessage("continue");
       if (response?.error) throw new Error(response.error);
-      if (response?.exhausted) attempt.until = 0;
+      if (typeof response?.ok !== "boolean") throw new Error("Continuation worker unavailable");
+      if (response.exhausted) attempt.until = 0;
+      if (response.ok && !target.isConnected) delay = 0;
     } catch (error) {
-      failed = true;
+      observer.disconnect();
+      attempt = null;
       console.warn("Songsterr Auto Continue:", error.message);
       return;
     } finally {
       active = false;
       point = null;
     }
-    schedule(retryMs);
+    schedule(delay);
   }
 
-  new MutationObserver(() => schedule(0)).observe(document, {
+  const observer = new MutationObserver(() => schedule(0));
+  observer.observe(document, {
     childList: true,
     subtree: true,
     characterData: true,

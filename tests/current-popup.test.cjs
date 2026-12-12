@@ -25,8 +25,7 @@ function mountPrompt(html, readyAfterMs) {
   const link = [...form.querySelectorAll("a")].find((a) => /continue with sync pauses/i.test(a.textContent));
   window.swallowed = 0;
   window.forbidden = [];
-  let ready = readyAfterMs === 0;
-  if (!ready) setTimeout(() => { ready = true; }, readyAfterMs);
+  let readyAt;
 
   for (const control of form.querySelectorAll("a,button")) {
     if (control === link) continue;
@@ -40,7 +39,10 @@ function mountPrompt(html, readyAfterMs) {
     event.preventDefault();
     event.stopPropagation();
     if (!event.isTrusted) { window.swallowed += 1; return; }
-    if (!ready) { window.swallowed += 1; return; }
+    // Start the delay on first input so a slow debugger attachment cannot skip the retry.
+    const now = performance.now();
+    readyAt ??= now + readyAfterMs;
+    if (now < readyAt) { window.swallowed += 1; return; }
     form.remove();
   });
 }
@@ -116,6 +118,23 @@ test("retries a delayed prompt with one debugger attachment", async () => {
   });
 });
 
+test("changing songs during a click leaves the old prompt alone and handles the new one", async () => {
+  await withBrowser(async (page) => {
+    await page.evaluate(() => {
+      document.addEventListener("mouseup", () => {
+        history.pushState({}, "", "/a/wsa/next-tab-s2");
+      }, { once: true });
+    });
+    await mount(page, livePrompt, 0);
+    await page.waitForURL("**/next-tab-s2");
+    assert.equal(await page.locator('[role="dialog"]').count(), 1);
+    await assertSafe(page);
+    await mount(page, livePrompt, 0);
+    await dismissed(page);
+    await assertSafe(page);
+  });
+});
+
 test("an exhausted prompt does not disable later prompts in the same document", async () => {
   await withBrowser(async (page, background) => {
     await mount(page, livePrompt, 30000);
@@ -136,7 +155,7 @@ test("an exhausted prompt does not disable later prompts in the same document", 
 
 // The live failure: Songsterr's handler is not effective the instant the prompt is inserted.
 for (const readyAfterMs of [0, 100, 500, 2000]) {
-  test(`dismisses the live prompt when the page becomes ready after ${readyAfterMs}ms`, async () => {
+  test(`dismisses the live prompt when the page becomes ready ${readyAfterMs}ms after the first click`, async () => {
     await withBrowser(async (page) => {
       await mount(page, livePrompt, readyAfterMs);
       await dismissed(page);
