@@ -29,6 +29,20 @@ Updating from 0.1.10 or earlier adds a permission. Read the browser's permission
 
 ## Behavior
 
+A matching phrase elsewhere on the page should have no effect. The [target selector](extension/target.js) checks the surrounding dialog as well as the control.
+
+```mermaid
+flowchart TD
+    Change["Page changes"] --> Dialog{"Visible interruption dialog?"}
+    Dialog -->|No| Idle["Leave the page alone"]
+    Dialog -->|Yes| Action{"Exact continuation action?"}
+    Action -->|No| Idle
+    Action -->|Yes| Request["Request continuation"]
+    Request --> Check["Worker rechecks the target"]
+```
+
+If playback continues with periodic sync pauses, the extension has done its job. A different dialog or changed button text can leave the prompt visible.
+
 The extension watches Songsterr DOM changes and looks for a
 visible dialog that carries the interruption's own controls - a visible **Upgrade** link to `/plus`
 or a visible **Use Synth** control - then targets the action inside it whose exact normalized text is
