@@ -95,3 +95,7 @@ It uses an isolated temporary profile, observes real interruption cycles when pl
 ## Releases
 
 CI tests and packages the extension on every pull request and `main` push. After a green `main` run, it publishes the stable `v<manifest version>` GitHub release if that version does not already exist. Release ZIPs include only manifest-referenced runtime files, icons, this README, the privacy notice, and the MIT license; SHA-256 checksums accompany each release.
+
+## Contributing
+
+Anyone can contribute. See [Contributing](CONTRIBUTING.md) for the fork-and-PR process and how to check your change.
