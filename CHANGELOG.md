@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.14 | 2026-12-27
+
+- Detect an existing prompt when the site opens its dialog or changes its role or button type.
+
 ## 0.1.13 | 2026-12-12
 
 * Avoid extra timers while a scan or continuation is pending. Keep the 50 ms retry delay when the worker is busy.

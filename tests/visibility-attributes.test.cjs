@@ -199,3 +199,20 @@ test("retries exact prompt until a later-frame Songsterr handler is ready withou
     }
   });
 });
+
+test("opening an already mounted native dialog triggers continuation", async () => {
+  await withBrowser(async (page) => {
+    await page.evaluate((html) => {
+      const dialog = document.createElement("dialog");
+      dialog.innerHTML = html.replace('style="display:none"', "").replace('role="dialog"', "");
+      dialog.querySelector('a[href=""]').addEventListener("click", (event) => {
+        event.preventDefault();
+        dialog.remove();
+      });
+      document.querySelector("#app").append(dialog);
+    }, modal);
+    await page.waitForTimeout(100);
+    await page.locator("dialog").evaluate((dialog) => dialog.show());
+    await page.locator("dialog").waitFor({ state: "detached", timeout: 2000 });
+  });
+});

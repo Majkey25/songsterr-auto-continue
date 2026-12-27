@@ -85,7 +85,7 @@
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["class", "style", "hidden", "inert", "aria-hidden", "aria-disabled", "disabled", "href"],
+    attributeFilter: ["class", "style", "hidden", "inert", "aria-hidden", "aria-disabled", "disabled", "href", "open", "role", "aria-modal", "type"],
   });
 
   schedule(0);

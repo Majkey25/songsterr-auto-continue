@@ -199,7 +199,7 @@ function content(sendMessage) {
     timers: new Map(),
     scheduled: 0,
     warnings: [],
-    mutate: () => notify?.(),
+    mutate: (attribute) => notify?.(attribute),
     run() {
       assert.equal(page.timers.size, 1);
       const [[id, { callback, due }]] = page.timers;
@@ -216,7 +216,11 @@ function content(sendMessage) {
     window: { addEventListener() {} },
     MutationObserver: class {
       constructor(callback) { this.callback = callback; }
-      observe() { notify = this.callback; }
+      observe(_node, options) {
+        notify = (attribute) => {
+          if (!attribute || (options.attributes && options.attributeFilter.includes(attribute))) this.callback();
+        };
+      }
       disconnect() { notify = null; }
     },
     findContinueTarget: () => page.target,
@@ -303,4 +307,20 @@ test("DOM mutations cannot shorten or postpone a busy worker's 50 ms retries", a
   }
   assert.deepEqual(requests, [0, 50, 100]);
   assert.deepEqual(page.warnings, []);
+});
+
+test("an existing prompt can become actionable by changing just one attribute", async () => {
+  for (const attribute of ["open", "role", "aria-modal", "type"]) {
+    let calls = 0;
+    const page = content(async () => { calls++; return { ok: true }; });
+    page.target = null;
+    await page.run();
+    page.mutate("data-unrelated");
+    assert.equal(page.timers.size, 0);
+    page.target = { isConnected: true };
+    page.mutate(attribute);
+    assert.equal(page.timers.size, 1, attribute);
+    await page.run();
+    assert.equal(calls, 1, attribute);
+  }
 });
