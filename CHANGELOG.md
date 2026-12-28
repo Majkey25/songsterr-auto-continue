@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.15 | 2026-12-28
+
+- Skip scans on style and text updates while no dialog exists. Keep watching for new and hidden dialogs.
+
 ## 0.1.14 | 2026-12-27
 
 - Detect an existing prompt when the site opens its dialog or changes its role or button type.

@@ -47,7 +47,7 @@
 
   async function run() {
     pending = 0;
-    const target = findContinueTarget();
+    const target = findContinueTarget(watchPage);
     if (!target) {
       // Nothing to do, and the next prompt starts from a clean slate.
       attempt = null;
@@ -80,13 +80,22 @@
   }
 
   const observer = new MutationObserver(() => schedule(0));
-  observer.observe(document, {
-    childList: true,
-    subtree: true,
-    characterData: true,
-    attributes: true,
-    attributeFilter: ["class", "style", "hidden", "inert", "aria-hidden", "aria-disabled", "disabled", "href", "open", "role", "aria-modal", "type"],
-  });
+  let watchingDialog;
+
+  function watchPage(hasDialog) {
+    if (watchingDialog === hasDialog) return;
+    watchingDialog = hasDialog;
+    // Until a dialog exists, only insertion or a new dialog role can create one.
+    observer.observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: hasDialog,
+      attributes: true,
+      attributeFilter: hasDialog
+        ? ["class", "style", "hidden", "inert", "aria-hidden", "aria-disabled", "disabled", "href", "open", "role", "aria-modal", "type"]
+        : ["role", "aria-modal"],
+    });
+  }
 
   schedule(0);
 })();

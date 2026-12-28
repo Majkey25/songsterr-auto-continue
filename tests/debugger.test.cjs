@@ -195,6 +195,7 @@ function content(sendMessage) {
   const page = {
     location: new URL(sender.url),
     target: { isConnected: true },
+    hasDialog: true,
     now: 0,
     timers: new Map(),
     scheduled: 0,
@@ -223,7 +224,10 @@ function content(sendMessage) {
       }
       disconnect() { notify = null; }
     },
-    findContinueTarget: () => page.target,
+    findContinueTarget: (onDialogs) => {
+      onDialogs?.(page.hasDialog);
+      return page.target;
+    },
     setTimeout(callback, delay) {
       page.timers.set(++page.scheduled, { callback, due: page.now + delay });
       return page.scheduled;
@@ -307,6 +311,30 @@ test("DOM mutations cannot shorten or postpone a busy worker's 50 ms retries", a
   }
   assert.deepEqual(requests, [0, 50, 100]);
   assert.deepEqual(page.warnings, []);
+});
+
+test("idle playback ignores style churn until a dialog appears", async () => {
+  for (const change of [undefined, "role", "aria-modal"]) {
+    let calls = 0;
+    const page = content(async () => { calls++; return { ok: true }; });
+    page.hasDialog = false;
+    page.target = null;
+    await page.run();
+    const before = page.scheduled;
+    for (let i = 0; i < 100; i++) {
+      page.mutate(i % 2 ? "style" : "class");
+      if (page.timers.size) await page.run();
+    }
+    assert.equal(page.scheduled - before, 0);
+
+    page.hasDialog = true;
+    page.mutate(change);
+    await page.run();
+    page.target = { isConnected: true };
+    page.mutate("style");
+    await page.run();
+    assert.equal(calls, 1);
+  }
 });
 
 test("an existing prompt can become actionable by changing just one attribute", async () => {

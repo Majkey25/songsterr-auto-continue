@@ -1,7 +1,7 @@
 "use strict";
 
 // Shared by the content script and the debugger's isolated world.
-function findContinueTarget() {
+function findContinueTarget(onDialogs) {
   if (location.origin !== "https://www.songsterr.com" || window.top !== window) return null;
   const dialogSelector = 'dialog, [role="dialog"], [aria-modal="true"]';
   const controlSelector = 'a, button, [role="button"]';
@@ -11,7 +11,9 @@ function findContinueTarget() {
     !element.matches(":disabled") &&
     element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
 
-  for (const dialog of document.querySelectorAll(dialogSelector)) {
+  const dialogs = document.querySelectorAll(dialogSelector);
+  onDialogs?.(dialogs.length > 0);
+  for (const dialog of dialogs) {
     if (!visible(dialog)) continue;
     const controls = [...dialog.querySelectorAll(controlSelector)].filter((element) =>
       element instanceof HTMLElement && element.closest(dialogSelector) === dialog && visible(element));
